@@ -20,7 +20,8 @@
 //          held-out score on BOTH the random splits and the walk-forward
 //          split, so the model stays linear.
 //   ODDS:  P(has token) = logistic(...), ridge lambda=1, fitted on all 758
-//          protocols. Terms are added greedily (age, 7d growth, chain count,
+//          protocols. Terms are added greedily (age, category one-hot over
+//          the 14 categories with >= 20 protocols, 7d growth, chain count,
 //          quadratic) only when they improve held-out AUC on BOTH the random
 //          splits and the walk-forward split by >= 0.005.
 // Expected launch value of a pre-token protocol = implied mcap x peer odds.
@@ -290,6 +291,22 @@ const ageFeat = (p: Protocol): number => ageYears(p) ?? MEDIAN_AGE_YEARS;
 const growthFeat = (p: Protocol): number => Math.min(120, Math.max(-60, p.change_7d ?? 0)) / 100;
 const logTvl = (p: Protocol): number => log10(p.tvl_usd);
 
+// Category one-hot candidate: the categories with >= 20 protocols in the
+// sealed snapshot (exactly 14; the next largest category has 11). A protocol
+// in any other category gets no one-hot and falls in the baseline.
+const CATEGORY_COUNTS = new Map<string, number>();
+for (const p of all) {
+  if (p.category !== null) CATEGORY_COUNTS.set(p.category, (CATEGORY_COUNTS.get(p.category) ?? 0) + 1);
+}
+const TOP_CATEGORIES = [...CATEGORY_COUNTS.entries()]
+  .filter(([, n]) => n >= 20)
+  .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+  .slice(0, 14)
+  .map(([c]) => c);
+const categoryOneHot = (p: Protocol): number[] =>
+  TOP_CATEGORIES.map((c) => (p.category === c ? 1 : 0));
+const ONE_HOT_TERM = "category one-hot (14 categories, n>=20)";
+
 // ---------------------------------------------------------------- validation
 interface ValueValidation { split: string; nTrain: number; nTest: number; rmse: number; r2: number; medianMiss: number; within2x: number; within3x: number }
 interface OddsValidation { split: string; nTrain: number; nTest: number; nPosTest: number; auc: number; brier: number; baseBrier: number }
@@ -304,6 +321,8 @@ const oddsY = (p: Protocol): number => (hasToken(p) ? 1 : 0);
 
 type FeatureFn = (p: Protocol) => number[];
 // Candidate feature sets. "base" is [1, logTVL]; the rest add one term each.
+// Odds candidates return a vector: a scalar term is one element, the
+// category one-hot is fourteen.
 const VALUE_CANDIDATES: Array<{ name: string; feat: FeatureFn }> = [
   { name: "base [1, logTVL]", feat: (p) => [1, logTvl(p)] },
   { name: "+ quad logTVL^2", feat: (p) => { const l = logTvl(p); return [1, l, l * l]; } },
@@ -312,10 +331,11 @@ const VALUE_CANDIDATES: Array<{ name: string; feat: FeatureFn }> = [
   { name: "+ 7d growth", feat: (p) => [1, logTvl(p), growthFeat(p)] },
 ];
 const ODDS_CANDIDATES: Array<{ name: string; feat: FeatureFn }> = [
-  { name: "age (years)", feat: (p) => ageFeat(p) },
-  { name: "7d growth", feat: (p) => growthFeat(p) },
-  { name: "chain count", feat: (p) => p.chains.length },
-  { name: "quad logTVL^2", feat: (p) => { const l = logTvl(p); return l * l; } },
+  { name: "age (years)", feat: (p) => [ageFeat(p)] },
+  { name: ONE_HOT_TERM, feat: categoryOneHot },
+  { name: "7d growth", feat: (p) => [growthFeat(p)] },
+  { name: "chain count", feat: (p) => [p.chains.length] },
+  { name: "quad logTVL^2", feat: (p) => { const l = logTvl(p); return [l * l]; } },
 ];
 
 function scoreValueSplit(feat: FeatureFn, tr: number[], te: number[], split = ""): ValueValidation {
@@ -420,7 +440,7 @@ let oddsScore = oddsScores(oddsFeat);
 oddsSelection.push({ term: "base [1, logTVL]", randAuc: oddsScore.randAuc, wfAuc: oddsScore.wfAuc, kept: true, reason: "base" });
 for (const cand of ODDS_CANDIDATES) {
   const prev = oddsFeat;
-  const trial: FeatureFn = (p) => [...prev(p), cand.feat(p)];
+  const trial: FeatureFn = (p) => [...prev(p), ...cand.feat(p)];
   const s = oddsScores(trial);
   const improves = s.randAuc >= oddsScore.randAuc + 0.005 && s.wfAuc >= oddsScore.wfAuc + 0.005;
   oddsSelection.push({
@@ -441,7 +461,12 @@ const peerOdds = (p: Protocol): number =>
   sigmoid(oddsFeat(p).reduce((s, v, j) => s + v * oddsBeta[j], 0));
 
 const valueFeatureNames = ["1", "log10(tvl_usd)", ...valueSelection.filter((s) => s.kept && s.term !== "base [1, logTVL]").map((s) => s.term)];
-const oddsFeatureNames = ["1", "log10(tvl_usd)", ...oddsSelection.filter((s) => s.kept && s.term !== "base [1, logTVL]").map((s) => s.term)];
+const oddsFeatureNames = ["1", "log10(tvl_usd)"];
+for (const s of oddsSelection) {
+  if (!s.kept || s.term === "base [1, logTVL]") continue;
+  if (s.term === ONE_HOT_TERM) oddsFeatureNames.push(...TOP_CATEGORIES.map((c) => `cat:${c}`));
+  else oddsFeatureNames.push(s.term);
+}
 const fmtTerm = (b: number[], names: string[]): string =>
   b.map((v, i) => (i === 0 ? v.toFixed(4) : `${v >= 0 ? "+" : ""}${v.toFixed(4)}·${names[i] ?? "?"}`)).join(" ");
 const valueFormula = `log10(mcap) = ${fmtTerm(valueBeta, valueFeatureNames)}`;
@@ -508,7 +533,7 @@ function actionFor(p: Protocol, capital: number, chain: string): string {
  * from a hand-written list of names. Returned both as strings (the board's
  * farm_steps) and with a cost/hour summary for the dashboard.
  */
-function farmPlan(p: Protocol): { steps: string[]; totalCostUsd: number; activeHours: number } {
+function farmPlan(p: Protocol): { steps: string[]; totalCostUsd: number; activeHours: number; holdDays: number } {
   const chain = chainOf(p);
   const capital = capitalFor(p);
   const hold = holdDaysFor(ageDays(p));
@@ -522,9 +547,12 @@ function farmPlan(p: Protocol): { steps: string[]; totalCostUsd: number; activeH
     { text: `Before you withdraw, open the protocol's own points or rewards page and claim only from the link it publishes.`, cost: "no fee to check, and never pay to claim", time: "10 minutes" },
     { text: `Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.`, cost: "nothing but the log", time: "5 minutes" },
   ];
-  const txs = 3; // setup + weekly action + claim, roughly
-  const totalCostUsd = +(txs * g + (capital >= 150 ? 8 : 4)).toFixed(2);
-  return { steps: steps.map(stepText), totalCostUsd, activeHours: 0.75 };
+  // Cost follows the plan text, step by step: $3 for the first transaction,
+  // $8/$4 of setup gas, $2 of gas a week for the whole hold, and one claim
+  // transaction at the chain's gas price. (The old formula charged only
+  // three chain-gas transactions plus setup, which the text contradicted.)
+  const totalCostUsd = +(3 + (capital >= 150 ? 8 : 4) + 2 * Math.ceil(hold / 7) + g).toFixed(2);
+  return { steps: steps.map(stepText), totalCostUsd, activeHours: 0.75, holdDays: hold };
 }
 
 // ---------------------------------------------------------------- universe split
@@ -557,6 +585,7 @@ interface Row {
   tvl_usd: number;
   change_7d: number | null;
   age_days: number | null;
+  hold_days: number;
   implied_value_usd: number;
   implied_mcap_usd: number;
   peer_odds: number;
@@ -595,6 +624,7 @@ const rows: Row[] = sorted.map((p, i) => {
   return {
     rank: i + 1, slug: p.slug, name: p.name, category: p.category, chains: p.chains,
     tvl_usd: p.tvl_usd, change_7d: p.change_7d, age_days: ageDays(p),
+    hold_days: farm.holdDays,
     implied_value_usd: Math.max(1, Math.round(ev)),
     implied_mcap_usd: Math.round(imp), peer_odds: +odds.toFixed(4),
     expected_value_usd: Math.max(1, Math.round(ev)),
@@ -664,14 +694,14 @@ const board = {
         coefficients: oddsBeta.map((v) => +v.toFixed(4)),
         features: oddsFeatureNames,
         fitSet: `${universe.length} protocols in the sealed snapshot`,
-        note: "Age (years since first tracked; unknown listed_at takes the median known age) is the dominant signal: logTVL alone barely beats base rate, and is anti-predictive walk-forward. Terms were kept only when they improved held-out AUC on both splits.",
+        note: "Age (years since first tracked; unknown listed_at takes the median known age) and category are the strongest signals: logTVL alone barely beats base rate, and is anti-predictive walk-forward. Category one-hots cover the 14 categories with >= 20 protocols; any other category falls in the baseline. Terms were kept only when they improved held-out AUC on both splits.",
       },
     },
     farmAssumptions: {
       positionUsd: POSITION_USD,
       airdropPoolShare: AIRDROP_POOL_SHARE,
       hurdlePerHourUsd: HURDLE_PER_HOUR,
-      gasUsd: "Approximate Dec-2026 median per-tx costs per chain (see GAS_USD in main.ts); estimates, verify before executing.",
+      gasUsd: "Approximate Dec-2026 median per-tx costs per chain (see GAS_USD in main.ts); estimates, verify before executing. The farm cost is $3 for the first transaction + $8/$4 setup gas + $2 of gas a week over the hold + one claim transaction at chain gas.",
       verdicts: "FARM if net expected $/active hour >= $30; MARGINAL if >= $0; WAIT if < $0.",
     },
     display: {

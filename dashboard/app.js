@@ -40,8 +40,8 @@
   $("evidence-cards").innerHTML = [
     { t: "Value model — held-out R²", big: vWalk.r2.toFixed(2), p:
       `Walk-forward R² <b>${vWalk.r2.toFixed(2)}</b>, RMSE <b>${vWalk.rmse.toFixed(2)}</b> dex · ` +
-      `mean random-split R² <b>${vRand.r2.toFixed(2)}</b> · median miss <b>${vWalk.medianMiss.toFixed(1)}×</b>, ` +
-      `<b>${(vWalk.within3x * 100).toFixed(0)}%</b> within 3× of the true mcap.` },
+      `mean random-split R² <b>${vRand.r2.toFixed(2)}</b> · median miss <b>${vRand.medianMiss.toFixed(1)}×</b>, ` +
+      `<b>${(vRand.within3x * 100).toFixed(0)}%</b> within 3× of the true mcap.` },
     { t: "Odds model — held-out AUC", big: oRand.auc.toFixed(2), p:
       `Mean random-split AUC <b>${oRand.auc.toFixed(2)}</b>, Brier <b>${oRand.brier.toFixed(3)}</b> ` +
       `(base rate ${oRand.baseBrier.toFixed(3)}) · walk-forward AUC <b>${oWalk.auc.toFixed(2)}</b>, ` +
@@ -131,7 +131,7 @@
       expected value = implied mcap × peer odds &nbsp;·&nbsp; user EV = implied mcap × 5% airdrop pool × ($1,000 / TVL) × peer odds</div>
       <h3>Costed farm plan — $${r.farm_cost_usd.toFixed(2)} gas, ${r.farm_hours} active hours</h3>
       <ol>${r.farm_steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol>
-      <p>Hold the position 4–12 weeks; user EV on a $1,000 position is <b>$${r.user_ev_usd.toFixed(2)}</b>. Gas figures are approximate Dec-2026 medians — verify before executing.</p>`;
+      <p>Hold the position for at least ${r.hold_days} days; user EV on a $1,000 position is <b>$${r.user_ev_usd.toFixed(2)}</b>. Gas figures are approximate Dec-2026 medians — verify before executing.</p>`;
     d.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
@@ -152,7 +152,7 @@
     <p><b>Value model.</b> <span class="formula">${esc(meta.display.valueFormula)}</span> ` +
     `Ridge (λ=1) on ${meta.models.value.fitSet}. Walk-forward R² ${vWalk.r2.toFixed(2)} (listed before vs after 2025-06-01), median miss ${vWalk.medianMiss.toFixed(1)}×.</p>
     <p><b>Odds model.</b> <span class="formula">${esc(meta.display.oddsFormula)}</span> ` +
-    `on the ${u.total}-protocol universe. Mean random-split AUC ${oRand.auc.toFixed(2)} (Brier ${oRand.brier.toFixed(3)} vs base ${oRand.baseBrier.toFixed(3)}); walk-forward AUC ${oWalk.auc.toFixed(2)} (Brier ${oWalk.brier.toFixed(3)} vs base ${oWalk.baseBrier.toFixed(3)}). Age is the dominant signal; chain count and the quadratic term were tested and dropped — they do not improve both held-out splits.</p>
+    `on the ${u.total}-protocol universe. Mean random-split AUC ${oRand.auc.toFixed(2)} (Brier ${oRand.brier.toFixed(3)} vs base ${oRand.baseBrier.toFixed(3)}); walk-forward AUC ${oWalk.auc.toFixed(2)} (Brier ${oWalk.brier.toFixed(3)} vs base ${oWalk.baseBrier.toFixed(3)}). Age and category are the strongest signals; 7d growth, chain count and the quadratic term were tested and dropped — they do not improve both held-out splits.</p>
     <p><b>Rank ranges.</b> 200 bootstrap refits of both models; each row shows its 10–90% rank interval.</p>
     <p><b>Farm verdicts.</b> $1,000 position · 5% community allocation at TGE · user share = $1,000 / TVL · gas at approximate Dec-2026 per-chain medians · FARM if net expected $/active hour ≥ $30, MARGINAL if ≥ $0, else WAIT.</p>`;
 
