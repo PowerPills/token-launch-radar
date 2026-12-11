@@ -19,7 +19,7 @@ const verdictCounts = {};
 for (const r of rows) verdictCounts[r.verdict] = (verdictCounts[r.verdict] ?? 0) + 1;
 const filterVerdict = verdictCounts.FARM > 0 ? "FARM" : verdictCounts.MARGINAL > 0 ? "MARGINAL" : "WAIT";
 
-const page_url = (q) => "file://" + join(ROOT, "dashboard", "index.html") + q;
+const page_url = (q) => "file://" + join(ROOT, "out", "dashboard", "index.html") + q;
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
