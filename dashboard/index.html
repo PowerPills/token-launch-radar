@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Launch Radar — make.fun token-radar-01</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Token Launch Radar</h1>
+    <p class="sub">Which DefiLlama protocols without a token are worth farming for a launch — ranked by fitted launch value &times; peer token odds.</p>
+    <p class="meta" id="meta-line"></p>
+  </div>
+  <div class="badges" id="badges"></div>
+</header>
+
+<section class="evidence" id="evidence">
+  <h2>Evidence, first — what the models actually proved</h2>
+  <div class="cards" id="evidence-cards"></div>
+  <p class="caveat" id="caveat"></p>
+</section>
+
+<section class="controls">
+  <input id="q" type="search" placeholder="Search protocol…">
+  <select id="f-chain"><option value="">All chains</option></select>
+  <select id="f-cat"><option value="">All categories</option></select>
+  <select id="f-verdict">
+    <option value="">All verdicts</option>
+    <option value="FARM">FARM</option>
+    <option value="MARGINAL">MARGINAL</option>
+    <option value="WAIT">WAIT</option>
+  </select>
+  <select id="f-sort">
+    <option value="ev">Sort: expected value</option>
+    <option value="tvl">Sort: TVL</option>
+    <option value="implied">Sort: implied mcap</option>
+    <option value="odds">Sort: peer odds</option>
+    <option value="net">Sort: net $/hour</option>
+  </select>
+  <span class="count" id="count"></span>
+</section>
+
+<main>
+  <table id="board">
+    <thead><tr>
+      <th>#</th><th>Protocol</th><th>Chain</th><th>Category</th>
+      <th class="num">TVL</th><th class="num">Implied mcap</th><th class="num">Peer odds</th>
+      <th class="num">Expected value</th><th class="num">Rank range</th>
+      <th>Verdict</th><th class="num">Net $/h</th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p class="more" id="more"></p>
+</main>
+
+<aside id="detail" class="detail" hidden></aside>
+
+<footer>
+  <h2>How this board was built</h2>
+  <div id="method"></div>
+  <p class="fine">Snapshot: the competition kit's sealed snapshot (input/snapshot.json, DefiLlama protocols as of 2026-11-14, 758 protocols, 40 on the watchlist, floor $50M). "Has token" = mcap_usd, gecko_id or symbol is recorded. Market cap is the recorded mcap, not FDV. Gas figures are approximate Dec-2026 medians. Nothing here is investment advice.</p>
+</footer>
+
+<script src="rows.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
