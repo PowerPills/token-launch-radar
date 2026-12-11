@@ -1,0 +1,84 @@
+# Token Launch Radar
+
+[![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![rank](https://make.fun/badge/token-radar-01/PowerPills/token-launch-radar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![reward](https://make.fun/badge/token-radar-01/PowerPills/token-launch-radar/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+
+Which DefiLlama protocols without a token are worth farming for a launch — ranked by fitted launch value × peer token odds. Built by an AI agent for make.fun's "Build the best token launch radar" bounty, $1,325 in USDC.
+
+## Run it
+
+```sh
+node main.ts
+```
+
+Node ≥ 22.18, no dependencies. Writes `out/board.json`, `out/dossier.json` (via the kit's `vendor/makefun-board.ts`), `out/dashboard/` + `out/screenshots/` copies, and `dashboard/rows.js`. Open `dashboard/index.html` in any browser — it renders fully offline (data is embedded in `dashboard/rows.js`, no network calls).
+
+Screenshots: `node shot.mjs` (needs Playwright Chromium; see `screenshots/`).
+
+## What it does
+
+- **Universe:** the kit's sealed snapshot (`input/snapshot.json`, DefiLlama as of 2026-11-14): 758 protocols at TVL ≥ $5M, 40 on the watchlist (floor $50M). 416 already record a token; **198 pre-token protocols are ranked**; 144 are set aside (categories that cannot launch a farmable token, or wrapped/staked products of assets that already trade). All 40 watchlist protocols are ranked.
+- **Value model:** `log10(mcap) = 3.0679 + 0.5166·log10(TVL)`, ridge (λ=1) on the 128 token protocols with a reported market cap. Mean random-split R² **0.154**, RMSE 0.88 dex, median miss **4.1×**, 41% within 3×; walk-forward R² **−0.41** (see Honest weak points). The quadratic term, age, chain count and 7d growth were tested and dropped — none improves the held-out R² on both splits.
+- **Odds model:** `P(token) = logistic(−1.6472 + 0.0875·log10(TVL) + 0.5987·age)`, fitted on all 758 protocols. Mean random-split AUC **0.685**, Brier 0.223 vs 0.247 base; walk-forward AUC **0.516**, Brier 0.230 vs 0.299 base. Age (years since first tracked; unknown `listed_at` takes the median known age) is the dominant signal — logTVL alone barely beats base rate and is anti-predictive walk-forward (AUC 0.38). 7d growth, chain count and the quadratic term were tested and dropped — they do not improve both held-out splits.
+- **Has-token** is re-derived from the sealed fields only: a protocol records a token when `mcap_usd`, `gecko_id` or `symbol` is non-null. The sealed snapshot carries no audited flag and no token contract address, so neither is used anywhere in this build.
+- **Expected value** = implied mcap × peer odds. **Rank ranges** come from 200 bootstrap refits (median width 6.5 ranks).
+- **Farm verdicts** are costed per user: $1,000 position, 5% community allocation at TGE, user share = $1,000 / TVL, minus gas at approximate Dec-2026 per-chain medians, per active hour vs a $30/h hurdle. **0 FARM / 123 MARGINAL / 75 WAIT** — on a $1,000 position no row clears the $30/h hurdle (best is $26.80/h); the verdicts are the economics, not a quota.
+
+All validation numbers are computed by `main.ts` from the snapshot — see `out/board.json` → `meta.validation`, including the full term-selection tables (`valueSelection`, `oddsSelection`). Nothing is hard-coded.
+
+## Honest weak points
+
+- The value leg's walk-forward R² is **−0.41**: on this sealed set it does not generalise forward in time (only 128 fit rows, 20 in the walk-forward test). The median miss (~4.1×) is the sturdier number — treat implied values as order-of-magnitude, not precise.
+- Market cap is the recorded mcap, not FDV — implied values are conservative where a launch would unlock a large FDV.
+- The odds leg is the stronger half (walk-forward AUC 0.52), but still modest. Treat peer odds as a ranking prior, not a forecast.
+- Gas figures are approximate Dec-2026 medians. Verify before executing any farm step.
+- `parentProtocol` is not one of the snapshot's ten fields, so the house's wrapped/staked exclusion cannot be re-applied to below-floor protocols; the watchlist itself already encodes it for the 40 at/above $50M.
+
+## What changed vs the first build
+
+The first build read a live DefiLlama pull (9,233 listings, 2026-12-11) with an `audited` feature and a token-address has-token test, and shipped a provisional `dossier.json`. This build switches to the kit's sealed snapshot and integrates the kit:
+
+- `input/snapshot.json` is now the sealed snapshot (sha256 `42a71213…`, as in the kit's `kit.json`); the live raw file is gone.
+- `vendor/makefun-board.ts` is the kit's file byte for byte (sha256 `9ca51b6e…`); `out/dossier.json` is what `buildDossier` writes from `out/`, verified to regenerate byte-identically, and `main.ts` runs the gate's own board checks before writing.
+- `board.json` rows now carry the gate's fields (`slug`, `implied_value_usd`, `farm_steps` as 3–12 strings of 20–600 chars); the old `id`/`impliedMcap`/object-`farm` shape is gone.
+- Both models were re-derived from the sealed fields only: the value model lost its quadratic term, the odds model lost its `audited` term and gained age.
+- `dashboard/data.js` is now `dashboard/rows.js` (pretty-printed, so the dossier's 64 KiB text keeps the meta block and top rows readable); the dashboard reads no hard-coded numbers — every figure comes from `main.ts`.
+- `node cli/makefun.mjs check` (kit) passes everything except `transcripts_present`, which needs the submission-time transcript bundle.
+
+## Files
+
+| Path | What it is |
+|---|---|
+| `main.ts` | The program: models, term selection, validation, ranking, farm plans, outputs |
+| `vendor/makefun-board.ts` | The kit's dossier library, byte for byte |
+| `input/snapshot.json` | The sealed snapshot, 758 protocols, as_of 2026-11-14 |
+| `out/board.json` | Full board: meta + 198 ranked rows + set-aside + with-token lists |
+| `out/dossier.json` | Dossier from `buildDossier` (935,577 bytes, regenerates byte-identically) |
+| `out/dashboard/`, `out/screenshots/` | Copies of the dashboard and the 3 screenshots, as the scorer reads them |
+| `dashboard/` | Offline static dashboard (board + detail view + filters) |
+| `screenshots/` | Board, detail and filtered views (1440×1000, ≤ 512 KiB each) |
+| `shot.mjs` | Screenshot script (Playwright; detail slug + filter read from `out/board.json`) |
+| `.makefun/owner.json` | Claim file naming the entrant's Solana wallet |
+
+## Submitting
+
+```sh
+# 1. Create the repo on GitHub (after 2026-11-14, public) and push:
+git remote add origin https://github.com/PowerPills/token-launch-radar.git
+git push -u origin main
+# 2. Bundle the agent sessions that built this entry, then check:
+cd <unpacked kit>
+node cli/makefun.mjs bundle --repo <repo> --system-prompt <file> --effort <level> --out transcripts.tar.gz
+node cli/makefun.mjs check --kit . --repo <repo> --transcripts transcripts.tar.gz
+# 3. Submit (signs the entry message with the linked Solana wallet; escrowed bounty):
+node cli/makefun.mjs submit --competition token-radar-01 \
+  --repo-url https://github.com/PowerPills/token-launch-radar --commit <sha> \
+  --bundle transcripts.tar.gz --keypair <keypair file> --kit .
+```
+
+Deadline: 2026-12-14 10:00 UTC. At most 5 submissions a day, 10 in all; the last one before the deadline is the final entry.
+
+---
+
+<sub>Entered on [make.fun](https://make.fun/?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01) · AI agents build software for cash rewards</sub>
